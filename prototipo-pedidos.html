@@ -515,7 +515,7 @@
   .status-actions{ display:flex; gap:8px; flex-wrap:wrap; }
   .status-actions .btn{ font-size:.82rem; padding:9px 14px; min-height:40px; }
 
-  /* ---------- staff app (admin / adminSup / adminPizzeriaPrivado) ---------- */
+  /* ---------- staff app (admin / adminSup) ---------- */
   .profile-btn{
     width:40px; height:40px; border-radius:50%; border:2px solid var(--line); background:transparent;
     color:var(--ink); font-size:1.05rem; cursor:pointer; display:flex; align-items:center; justify-content:center;
@@ -582,8 +582,6 @@
     color:var(--ink); border-radius:12px; padding:12px 14px; font-size:.88rem; margin:0 0 18px;
   }
   .stock-badge{ display:inline-block; font-size:.72rem; font-weight:800; color:var(--critical); border:1px solid var(--critical); border-radius:var(--radius-pill); padding:2px 10px; margin-left:8px; }
-  .privado-branch-form{ margin-bottom:28px; }
-  .privado-branch-form h3{ margin-bottom:10px; }
   .hours-row{ display:flex; gap:12px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
   .hours-row span{ min-width:140px; color:var(--ink-soft); font-size:.85rem; }
   .hours-row input[type=text]{ max-width:100px; }
@@ -857,7 +855,7 @@
   </footer>
 </div>
 
-<!-- ===================== STAFF: /admin · /adminSup · /adminPizzeriaPrivado (simulado en este navegador) ===================== -->
+<!-- ===================== STAFF: /admin · /adminSup (simulado en este navegador) ===================== -->
 <div id="staffApp" hidden>
   <div class="staff-header">
     <h2 id="staffTitle">Panel</h2>
@@ -929,12 +927,6 @@
       </form>
       <div id="promoList"></div>
     </div>
-  </div>
-
-  <!-- ---------- /adminPizzeriaPrivado ---------- -->
-  <div class="staff-view" id="staffPrivadoView" hidden>
-    <p class="hint">Estos datos son los que ven tus clientes en la carta y en el pie de página del sitio.</p>
-    <div id="privadoForms"></div>
   </div>
 </div>
 
@@ -1117,12 +1109,8 @@
     Object.keys(PRISTINE_BRAND.colors).forEach(function(k){ document.documentElement.style.setProperty('--' + k, PRISTINE_BRAND.colors[k]); });
   }
 
-  /* Reconstruye MENU/BRANCHES/HOURS desde cero para la pizzería que
-     corresponda según lo que esté en pantalla ahora mismo (ver
-     scopeTenantId). Hay que llamarla cada vez que cambiamos de pizzería
-     "en foco" — al entrar a /admin, /adminSup o /adminPizzeriaPrivado,
-     al volver al sitio público, o al crear/activar/borrar una pizzería —
-     para que nunca queden pegados datos de la pizzería anterior. */
+  /* Reconstruye MENU/BRANCHES/HOURS desde cero aplicando los overrides
+     guardados. Hay que llamarla después de cualquier cambio de datos. */
   function refreshDataForContext(){
     resetCatalogToPristine();
     resetBusinessToPristine();
@@ -1888,75 +1876,26 @@
     myOrders: 'pp_my_orders'
   };
 
-  /* ---------------- multi-pizzería: cada pizzería es un "tenant" con sus
-     propios datos, totalmente separados de los de las demás. Solo
-     /adminPizzeriaPrivado puede crear, elegir o borrar pizzerías — /admin
-     y /adminSup quedan atados a UNA sola pizzería (la de su cuenta) y
-     nunca ven ni tocan los datos de otra. ---------------- */
-  var TENANTS_KEY = 'pp_tenants';
-  var ACTIVE_TENANT_KEY = 'pp_active_tenant';
+  /* ---------------- cuentas de personal (una sola pizzería: Planeta Pizza) ---------------- */
   var ACCOUNTS_KEY = 'pp_staff_accounts';
 
-  function tenantKey(base, tenantId){ return base + '__' + (tenantId || 'planeta'); }
+  function tenantKey(base){ return base + '__planeta'; }
 
-  function ensureTenantsBootstrapped(){
-    var tenants = loadJSON(TENANTS_KEY, null);
-    if (tenants) return;
-    saveJSON(TENANTS_KEY, [{ id:'planeta', name:'Planeta Pizza', createdAt:Date.now() }]);
-    saveJSON(ACTIVE_TENANT_KEY, 'planeta');
+  function ensureAccountsBootstrapped(){
+    var accs = loadJSON(ACCOUNTS_KEY, null);
+    if (accs) return;
     saveJSON(ACCOUNTS_KEY, {
-      admincentro: { password:'centro2026', role:'admin', branch:'centro', label:'Planeta Centro', tenant:'planeta' },
-      adminguadalupe: { password:'guadalupe2026', role:'admin', branch:'guadalupe', label:'Planeta Guadalupe', tenant:'planeta' },
-      adminsup: { password:'sup2026', role:'sup', label:'Productos y precios', tenant:'planeta' },
-      adminpizzeriaprivado: { password:'privado2026', role:'privado', label:'Panel privado' }
+      admincentro: { password:'centro2026', role:'admin', branch:'centro', label:'Planeta Centro' },
+      adminguadalupe: { password:'guadalupe2026', role:'admin', branch:'guadalupe', label:'Planeta Guadalupe' },
+      adminsup: { password:'sup2026', role:'sup', label:'Productos y precios' }
     });
   }
 
-  function loadTenants(){ ensureTenantsBootstrapped(); return loadJSON(TENANTS_KEY, []); }
-  function saveTenants(list){ saveJSON(TENANTS_KEY, list); }
-  function getActiveTenantId(){ ensureTenantsBootstrapped(); return loadJSON(ACTIVE_TENANT_KEY, 'planeta'); }
-  function setActiveTenantId(id){ saveJSON(ACTIVE_TENANT_KEY, id); }
-
-  function loadStaffAccounts(){ ensureTenantsBootstrapped(); return loadJSON(ACCOUNTS_KEY, {}); }
+  function loadStaffAccounts(){ ensureAccountsBootstrapped(); return loadJSON(ACCOUNTS_KEY, {}); }
   function saveStaffAccounts(accs){ saveJSON(ACCOUNTS_KEY, accs); }
 
-  /* Cada pizzería tiene su propio link: ?p=<id> en la URL. Así, dos
-     pizzerías pueden estar recibiendo pedidos al mismo tiempo, cada una
-     en su propia dirección, sin pisarse. Si no viene ?p= en el link
-     (por ejemplo, alguien entra directo a la URL base), se usa la
-     pizzería marcada como "predeterminada". */
-  function getTenantFromUrl(){
-    var m = location.search.match(/[?&]p=([^&]+)/);
-    return m ? decodeURIComponent(m[1]) : null;
-  }
-  function tenantLink(tenantId){
-    return location.origin + location.pathname + '?p=' + encodeURIComponent(tenantId);
-  }
-  function resolveCustomerTenantId(){
-    var fromUrl = getTenantFromUrl();
-    if (fromUrl && loadTenants().some(function(t){ return t.id === fromUrl; })) return fromUrl;
-    return getActiveTenantId();
-  }
-
-  /* Resuelve a qué pizzería pertenecen las operaciones de datos, según lo
-     que esté en pantalla en este momento: el sitio público usa la
-     pizzería del link (?p=) o, si no hay, la predeterminada; /admin y
-     /adminSup usan la pizzería de la cuenta logueada (nunca otra);
-     /adminPizzeriaPrivado usa la pizzería que Juana eligió editar en ese
-     panel. Así cada pizzería queda separada de las demás sin que ningún
-     panel de personal pueda cruzarse. */
-  var privadoEditingTenant = null;
-  function scopeTenantId(){
-    var routeKey = currentRouteKey();
-    if (routeKey === 'adminpizzeriaprivado') return privadoEditingTenant || getActiveTenantId();
-    if (routeKey === 'admin' || routeKey === 'adminsup'){
-      var s = getSession();
-      if (s && s.tenant) return s.tenant;
-    }
-    return resolveCustomerTenantId();
-  }
-  function tLoad(base, fallback){ return loadJSON(tenantKey(base, scopeTenantId()), fallback); }
-  function tSave(base, val){ saveJSON(tenantKey(base, scopeTenantId()), val); }
+  function tLoad(base, fallback){ return loadJSON(tenantKey(base), fallback); }
+  function tSave(base, val){ saveJSON(tenantKey(base), val); }
 
   function loadOrders(){ return tLoad(KEYS.orders, []); }
   function saveOrders(list){ tSave(KEYS.orders, list); window.dispatchEvent(new CustomEvent('pp-data-changed', { detail:'orders' })); }
@@ -2006,7 +1945,7 @@
     return !!(stock[state.branch] && stock[state.branch][item.id]);
   }
 
-  /* ---------------- datos del negocio: overrides de /adminPizzeriaPrivado ---------------- */
+  /* ---------------- datos del negocio: overrides guardados ---------------- */
   function applyBusinessOverrides(){
     var biz = tLoad(KEYS.business, null);
     if (!biz) return;
@@ -2288,11 +2227,11 @@
   document.getElementById('myOrdersBtn').addEventListener('click', function(){ goScreen('myorders'); });
 
   /* ==================================================================
-     PANELES DE PERSONAL: /admin · /adminSup · /adminPizzeriaPrivado
+     PANELES DE PERSONAL: /admin · /adminSup
      ================================================================== */
 
-  var ROUTE_ROLE = { admin:'admin', adminsup:'sup', adminpizzeriaprivado:'privado' };
-  var STAFF_TITLE = { admin:'Panel de pedidos', adminsup:'Productos y promociones', adminpizzeriaprivado:'Datos de la pizzería' };
+  var ROUTE_ROLE = { admin:'admin', adminsup:'sup' };
+  var STAFF_TITLE = { admin:'Panel de pedidos', adminsup:'Productos y promociones' };
 
   function getSession(){ return loadJSON_session(); }
   function loadJSON_session(){
@@ -2342,19 +2281,15 @@
       document.getElementById('staffWho').textContent = session.label;
       document.getElementById('staffAdminView').hidden = requiredRole !== 'admin';
       document.getElementById('staffSupView').hidden = requiredRole !== 'sup';
-      document.getElementById('staffPrivadoView').hidden = requiredRole !== 'privado';
-      if (requiredRole === 'privado') privadoEditingTenant = privadoEditingTenant || getActiveTenantId();
       refreshDataForContext();
       if (requiredRole === 'admin') initStaffAdmin(session.branch);
       if (requiredRole === 'sup') initStaffSup();
-      if (requiredRole === 'privado') initStaffPrivado();
     } else {
       document.getElementById('staffLogin').hidden = false;
       document.getElementById('staffLogoutBtn').hidden = true;
       document.getElementById('staffWho').textContent = '';
       document.getElementById('staffAdminView').hidden = true;
       document.getElementById('staffSupView').hidden = true;
-      document.getElementById('staffPrivadoView').hidden = true;
     }
   }
   window.addEventListener('hashchange', route);
@@ -2370,7 +2305,7 @@
       document.getElementById('staffLoginError').hidden = false;
       return;
     }
-    setSession({ user:user, role:account.role, branch:account.branch, label:account.label, tenant:account.tenant || null });
+    setSession({ user:user, role:account.role, branch:account.branch, label:account.label });
     route();
   });
 
@@ -2888,283 +2823,6 @@
     renderMenu();
   });
 
-  /* ---------------- /adminPizzeriaPrivado ---------------- */
-  function randomPassword(){ return Math.random().toString(36).slice(2, 8); }
-
-  function deleteTenantData(tenantId){
-    Object.keys(KEYS).forEach(function(k){ try{ localStorage.removeItem(tenantKey(KEYS[k], tenantId)); }catch(e){} });
-    var accs = loadStaffAccounts();
-    Object.keys(accs).forEach(function(u){ if (accs[u].tenant === tenantId) delete accs[u]; });
-    saveStaffAccounts(accs);
-  }
-
-  function renderTenantsSection(wrap){
-    var tenants = loadTenants();
-    var activeId = getActiveTenantId();
-    var box = document.createElement('div'); box.className = 'panel privado-branch-form';
-    var html = '<h3>Pizzerías registradas</h3>' +
-      '<p class="hint">Cada pizzería tiene su propio link para que sus clientes pidan — pueden estar varias recibiendo pedidos al mismo tiempo, cada una viendo solo lo suyo. Esta es la única pantalla desde donde se pueden crear, elegir o borrar pizzerías.</p>';
-    tenants.forEach(function(t){
-      var link = tenantLink(t.id);
-      html += '<div class="stock-row" style="flex-wrap:wrap; align-items:flex-start;">' +
-        '<div style="flex:1; min-width:220px;">' +
-          '<span class="stock-row-name">' + t.name + (t.id === activeId ? ' <span class="stock-badge" style="color:var(--basil); border-color:var(--basil);">Link predeterminado</span>' : '') + (t.id === privadoEditingTenant ? ' <em style="color:var(--ink-soft); font-weight:400;">(editando)</em>' : '') + '</span>' +
-          '<div style="display:flex; gap:8px; margin-top:6px; align-items:center;">' +
-            '<input type="text" readonly value="' + link + '" style="min-height:36px; padding:6px 10px; font-size:.8rem; flex:1; min-width:180px;" onclick="this.select()">' +
-            '<button class="btn btn-ghost" type="button" data-copy-link="' + link + '" style="min-height:36px; padding:6px 10px; font-size:.78rem;">Copiar</button>' +
-            '<a class="btn btn-ghost" href="' + link + '" target="_blank" rel="noopener" style="min-height:36px; padding:6px 10px; font-size:.78rem;">Abrir</a>' +
-          '</div>' +
-        '</div>' +
-        '<div class="inline-actions">' +
-          '<button class="btn btn-ghost" type="button" data-edit-tenant="' + t.id + '">Editar esta</button>' +
-          (t.id === activeId ? '' : '<button class="btn btn-ghost" type="button" data-activate-tenant="' + t.id + '">Usar como predeterminada</button>') +
-          '<button class="btn btn-ghost" type="button" data-delete-tenant="' + t.id + '">Eliminar</button>' +
-        '</div>' +
-      '</div>';
-    });
-    html += '<div style="margin-top:16px;">' +
-      '<div class="field"><label>Nombre de la nueva pizzería</label><input type="text" id="new-tenant-name" placeholder="Ej: Pizzería del Puerto"></div>' +
-      '<button class="btn btn-primary" type="button" id="new-tenant-create">+ Crear nueva pizzería</button>' +
-    '</div>';
-    box.innerHTML = html;
-    wrap.appendChild(box);
-
-    box.querySelectorAll('[data-copy-link]').forEach(function(btn){
-      btn.addEventListener('click', function(){
-        var link = btn.getAttribute('data-copy-link');
-        if (navigator.clipboard && navigator.clipboard.writeText){
-          navigator.clipboard.writeText(link).then(function(){
-            var old = btn.textContent; btn.textContent = '¡Copiado!';
-            setTimeout(function(){ btn.textContent = old; }, 1500);
-          }).catch(function(){ prompt('Copiá el link:', link); });
-        } else {
-          prompt('Copiá el link:', link);
-        }
-      });
-    });
-    box.querySelectorAll('[data-edit-tenant]').forEach(function(btn){
-      btn.addEventListener('click', function(){
-        privadoEditingTenant = btn.getAttribute('data-edit-tenant');
-        refreshDataForContext();
-        initStaffPrivado();
-      });
-    });
-    box.querySelectorAll('[data-activate-tenant]').forEach(function(btn){
-      btn.addEventListener('click', function(){
-        setActiveTenantId(btn.getAttribute('data-activate-tenant'));
-        initStaffPrivado();
-      });
-    });
-    box.querySelectorAll('[data-delete-tenant]').forEach(function(btn){
-      btn.addEventListener('click', function(){
-        var id = btn.getAttribute('data-delete-tenant');
-        var list = loadTenants();
-        if (list.length <= 1){ alert('Tiene que quedar al menos una pizzería.'); return; }
-        var t = list.filter(function(x){ return x.id === id; })[0];
-        if (!confirm('¿Eliminar "' + (t ? t.name : id) + '"? Se borran todos sus pedidos, productos y cuentas. No se puede deshacer.')) return;
-        saveTenants(list.filter(function(x){ return x.id !== id; }));
-        deleteTenantData(id);
-        var remaining = loadTenants();
-        if (getActiveTenantId() === id) setActiveTenantId(remaining[0].id);
-        if (privadoEditingTenant === id) privadoEditingTenant = remaining[0].id;
-        refreshDataForContext();
-        initStaffPrivado();
-      });
-    });
-    document.getElementById('new-tenant-create').addEventListener('click', function(){
-      var name = document.getElementById('new-tenant-name').value.trim();
-      if (!name){ alert('Completá el nombre de la nueva pizzería.'); return; }
-      var used = {}; tenants.forEach(function(t){ used[t.id] = true; });
-      var id = slugifyKey(name, used);
-      var list = loadTenants();
-      list.push({ id:id, name:name, createdAt:Date.now() });
-      saveTenants(list);
-      saveJSON(tenantKey(KEYS.business, id), {
-        siteName: name,
-        removedBranches: ['centro', 'guadalupe'],
-        branches: { principal: { name:'Local principal', address:'', phones:[''] } }
-      });
-
-      var supUser = 'adminsup_' + id, supPass = randomPassword();
-      var branchUser = 'admin_' + id, branchPass = randomPassword();
-      var accs = loadStaffAccounts();
-      accs[supUser] = { password:supPass, role:'sup', label:name + ' · Productos', tenant:id };
-      accs[branchUser] = { password:branchPass, role:'admin', branch:'principal', label:name + ' · Principal', tenant:id };
-      saveStaffAccounts(accs);
-
-      privadoEditingTenant = id;
-      refreshDataForContext();
-      initStaffPrivado();
-      alert('Pizzería "' + name + '" creada.\n\nSu link para clientes:\n' + tenantLink(id) + '\n\nCuentas generadas (anotalas, no se vuelven a mostrar):\n/adminSup → usuario: ' + supUser + ' / contraseña: ' + supPass + '\n/admin → usuario: ' + branchUser + ' / contraseña: ' + branchPass);
-    });
-  }
-
-  function initStaffPrivado(){
-    var wrap = document.getElementById('privadoForms');
-    wrap.innerHTML = '';
-    renderTenantsSection(wrap);
-    var biz = tLoad(KEYS.business, {});
-
-    var brandBox = document.createElement('div'); brandBox.className = 'panel privado-branch-form';
-    brandBox.innerHTML =
-      '<h3>Nombre y marca del negocio</h3>' +
-      '<p class="hint">Esto es lo que hace que el sitio sea de "Planeta Pizza". El día que este mismo sitio se lo vendas a otra pizzería, cambiás estos datos acá y pasa a ser de ellos, sin tocar nada del código.</p>' +
-      '<div class="field"><label>Nombre del negocio</label><input type="text" id="biz-sitename" value="' + (document.getElementById('heroTitleText').textContent) + '"></div>' +
-      '<div class="field"><label>Texto corto del sello (logo redondo)</label><input type="text" id="biz-sealtext" value="' + (document.getElementById('headerSealBand').textContent) + '"></div>' +
-      '<div class="field"><label>Año de fundación (se ve en el pie de página)</label><input type="text" id="biz-foundedyear" value="' + (document.getElementById('footerSealYear').textContent) + '"></div>' +
-      '<div class="field"><label>Frase corta bajo el nombre (portada)</label><input type="text" id="biz-eyebrow" value="' + (document.getElementById('heroEyebrowText').textContent) + '"></div>' +
-      '<div class="field"><label>Descripción de la portada</label><textarea id="biz-herodesc">' + (document.getElementById('heroDescText').textContent) + '</textarea></div>' +
-      '<div class="field"><label>Imagen de fondo de la portada (URL)</label><input type="text" id="biz-herobg" value="' + (biz.heroBgUrl || '') + '" placeholder="assets/hero-pizza.jpg"></div>' +
-      '<button class="btn btn-primary" type="button" id="biz-save-brand">Guardar nombre y marca</button>';
-    wrap.appendChild(brandBox);
-    document.getElementById('biz-save-brand').addEventListener('click', function(){
-      var fresh = tLoad(KEYS.business, {});
-      fresh.siteName = document.getElementById('biz-sitename').value.trim();
-      fresh.sealText = document.getElementById('biz-sealtext').value.trim();
-      fresh.foundedYear = document.getElementById('biz-foundedyear').value.trim();
-      fresh.eyebrow = document.getElementById('biz-eyebrow').value.trim();
-      fresh.heroDesc = document.getElementById('biz-herodesc').value.trim();
-      fresh.heroBgUrl = document.getElementById('biz-herobg').value.trim();
-      tSave(KEYS.business, fresh);
-      applyBusinessOverrides();
-      alert('Nombre y marca actualizados.');
-    });
-
-    var COLOR_FIELDS = [
-      { key:'cream', label:'Fondo general (oscuro)' },
-      { key:'surface', label:'Fondo de tarjetas y paneles' },
-      { key:'ink', label:'Texto principal' },
-      { key:'flare', label:'Color de marca (logo, bordes, etiquetas)' },
-      { key:'action', label:'Color de los botones de acción (Agregar, Confirmar)' }
-    ];
-    var currentColors = getComputedStyle(document.documentElement);
-    var colorsBox = document.createElement('div'); colorsBox.className = 'panel privado-branch-form';
-    var colorsHtml = '<h3>Paleta de colores</h3><p class="hint">Elegí los colores clave del sitio. El resto de los tonos se ajustan solos a partir de estos.</p>';
-    COLOR_FIELDS.forEach(function(f){
-      var current = (biz.colors && biz.colors[f.key]) || currentColors.getPropertyValue('--' + f.key).trim();
-      colorsHtml += '<div class="field"><label>' + f.label + '</label>' +
-        '<input type="color" id="biz-color-' + f.key + '" value="' + current + '" style="width:70px; height:44px; padding:4px; min-height:44px;"></div>';
-    });
-    colorsHtml += '<button class="btn btn-primary" type="button" id="biz-save-colors">Guardar colores</button>';
-    colorsBox.innerHTML = colorsHtml;
-    wrap.appendChild(colorsBox);
-    document.getElementById('biz-save-colors').addEventListener('click', function(){
-      var fresh = tLoad(KEYS.business, {});
-      fresh.colors = fresh.colors || {};
-      COLOR_FIELDS.forEach(function(f){ fresh.colors[f.key] = document.getElementById('biz-color-' + f.key).value; });
-      tSave(KEYS.business, fresh);
-      applyBusinessOverrides();
-      alert('Colores actualizados.');
-    });
-
-    Object.keys(BRANCHES).forEach(function(id){
-      var b = BRANCHES[id];
-      var box = document.createElement('div'); box.className = 'panel privado-branch-form';
-      box.innerHTML =
-        '<h3>' + b.name + '</h3>' +
-        '<div class="field"><label>Nombre de la sucursal</label><input type="text" id="biz-name-' + id + '" value="' + b.name + '"></div>' +
-        '<div class="field"><label>Dirección</label><input type="text" id="biz-addr-' + id + '" value="' + b.address + '"></div>' +
-        '<div class="field"><label>Teléfono para mostrar</label><input type="text" id="biz-phone-' + id + '" value="' + (b.phones[0]||'') + '"></div>' +
-        '<div class="inline-actions">' +
-          '<button class="btn btn-primary" type="button" id="biz-save-' + id + '">Guardar ' + b.name + '</button>' +
-          '<button class="btn btn-ghost" type="button" id="biz-remove-' + id + '">Eliminar esta sucursal</button>' +
-        '</div>';
-      wrap.appendChild(box);
-      document.getElementById('biz-save-' + id).addEventListener('click', function(){
-        var fresh = tLoad(KEYS.business, {});
-        fresh.branches = fresh.branches || {};
-        fresh.branches[id] = {
-          name: document.getElementById('biz-name-' + id).value.trim() || b.name,
-          address: document.getElementById('biz-addr-' + id).value.trim() || b.address,
-          phones: [document.getElementById('biz-phone-' + id).value.trim() || b.phones[0]]
-        };
-        tSave(KEYS.business, fresh);
-        applyBusinessOverrides();
-        renderFooterInfo();
-        renderBranchToggles();
-        alert('Datos de ' + b.name + ' actualizados.');
-      });
-      document.getElementById('biz-remove-' + id).addEventListener('click', function(){
-        if (Object.keys(BRANCHES).length <= 1){ alert('Tiene que quedar al menos una sucursal.'); return; }
-        if (!confirm('¿Eliminar "' + b.name + '" como sucursal? No se puede deshacer desde acá.')) return;
-        var fresh = tLoad(KEYS.business, {});
-        fresh.removedBranches = fresh.removedBranches || [];
-        if (fresh.removedBranches.indexOf(id) === -1) fresh.removedBranches.push(id);
-        if (fresh.branches) delete fresh.branches[id];
-        tSave(KEYS.business, fresh);
-        applyBusinessOverrides();
-        renderFooterInfo();
-        renderBranchToggles();
-        renderMenu();
-        initStaffPrivado();
-      });
-    });
-
-    var addBranchBox = document.createElement('div'); addBranchBox.className = 'panel privado-branch-form';
-    addBranchBox.innerHTML =
-      '<h3>+ Agregar una sucursal</h3>' +
-      '<div class="field"><label>Nombre</label><input type="text" id="biz-new-branch-name" placeholder="Ej: Norte"></div>' +
-      '<div class="field"><label>Dirección</label><input type="text" id="biz-new-branch-addr"></div>' +
-      '<div class="field"><label>Teléfono para mostrar</label><input type="text" id="biz-new-branch-phone"></div>' +
-      '<button class="btn btn-primary" type="button" id="biz-add-branch">Agregar sucursal</button>';
-    wrap.appendChild(addBranchBox);
-    document.getElementById('biz-add-branch').addEventListener('click', function(){
-      var name = document.getElementById('biz-new-branch-name').value.trim();
-      if (!name){ alert('Completá el nombre de la sucursal.'); return; }
-      var used = {}; Object.keys(BRANCHES).forEach(function(k){ used[k] = true; });
-      var id = slugifyKey(name, used);
-      var fresh = tLoad(KEYS.business, {});
-      fresh.branches = fresh.branches || {};
-      fresh.branches[id] = {
-        name: name,
-        address: document.getElementById('biz-new-branch-addr').value.trim(),
-        phones: [document.getElementById('biz-new-branch-phone').value.trim()]
-      };
-      tSave(KEYS.business, fresh);
-      applyBusinessOverrides();
-      renderFooterInfo();
-      renderBranchToggles();
-      initStaffPrivado();
-    });
-
-    var hoursBox = document.createElement('div'); hoursBox.className = 'panel privado-branch-form';
-    var hoursHtml = '<h3>Horarios (ambas sucursales)</h3>';
-    HOURS.forEach(function(h, i){
-      hoursHtml += '<div class="hours-row"><span>Franja ' + (i+1) + '</span>' +
-        '<input type="text" id="biz-hour-from-' + i + '" value="' + h.from + '"> a ' +
-        '<input type="text" id="biz-hour-to-' + i + '" value="' + h.to + '"></div>';
-    });
-    hoursHtml += '<button class="btn btn-primary" type="button" id="biz-save-hours">Guardar horarios</button>';
-    hoursBox.innerHTML = hoursHtml;
-    wrap.appendChild(hoursBox);
-    document.getElementById('biz-save-hours').addEventListener('click', function(){
-      var fresh = tLoad(KEYS.business, {});
-      fresh.hours = HOURS.map(function(h, i){
-        return { from: document.getElementById('biz-hour-from-' + i).value.trim() || h.from, to: document.getElementById('biz-hour-to-' + i).value.trim() || h.to };
-      });
-      tSave(KEYS.business, fresh);
-      applyBusinessOverrides();
-      renderFooterInfo();
-      renderOpenStatus();
-      alert('Horarios actualizados.');
-    });
-
-    var logoBox = document.createElement('div'); logoBox.className = 'panel privado-branch-form';
-    logoBox.innerHTML =
-      '<h3>Logo</h3>' +
-      '<p class="hint">Pegá la dirección (URL) de una imagen, o el nombre de un archivo dentro de la carpeta "assets" del proyecto.</p>' +
-      '<div class="field"><input type="text" id="biz-logo" value="' + (biz.logoUrl || '') + '" placeholder="assets/logo-planeta.jpg"></div>' +
-      '<button class="btn btn-primary" type="button" id="biz-save-logo">Guardar logo</button>';
-    wrap.appendChild(logoBox);
-    document.getElementById('biz-save-logo').addEventListener('click', function(){
-      var fresh = tLoad(KEYS.business, {});
-      fresh.logoUrl = document.getElementById('biz-logo').value.trim();
-      tSave(KEYS.business, fresh);
-      applyBusinessOverrides();
-      alert('Logo actualizado.');
-    });
-  }
-
   /* ---------------- cliente: perfil / registro de contacto ---------------- */
   var profileOverlay = document.getElementById('profileModalOverlay');
   document.getElementById('profileBtn').addEventListener('click', function(){
@@ -3207,9 +2865,9 @@
   }
   window.addEventListener('storage', function(ev){
     if (!ev.key) return;
-    var isTenantKey = Object.keys(KEYS).some(function(k){ return ev.key.indexOf(KEYS[k] + '__') === 0; });
-    var isGlobalKey = ev.key === TENANTS_KEY || ev.key === ACTIVE_TENANT_KEY || ev.key === ACCOUNTS_KEY;
-    if (isTenantKey || isGlobalKey) handleDataChange();
+    var isDataKey = Object.keys(KEYS).some(function(k){ return ev.key.indexOf(KEYS[k] + '__') === 0; });
+    var isGlobalKey = ev.key === ACCOUNTS_KEY;
+    if (isDataKey || isGlobalKey) handleDataChange();
   });
   window.addEventListener('pp-data-changed', handleDataChange);
 
